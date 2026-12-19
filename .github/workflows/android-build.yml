@@ -1,0 +1,93 @@
+name: Build ORION STREAM APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: orion-stream-main-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Build Debug APK
+        env:
+          ORION_VERSION_CODE: ${{ github.run_number }}
+          ORION_VERSION_NAME: 1.0.${{ github.run_number }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare ORION-STREAM.apk
+        run: |
+          set -e
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK"
+          mkdir -p dist
+          cp "$APK" dist/ORION-STREAM.apk
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -1)
+          "$BUILD_TOOLS/apksigner" verify --verbose "dist/ORION-STREAM.apk"
+          "$BUILD_TOOLS/aapt" dump badging "dist/ORION-STREAM.apk" | head -4
+          ls -lh dist/ORION-STREAM.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORION-STREAM-APK
+          path: dist/ORION-STREAM.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: ORION STREAM v1.0.${{ github.run_number }}
+          make_latest: true
+          draft: false
+          prerelease: false
+          files: dist/ORION-STREAM.apk
+          body: |
+            ORION STREAM v1.0.${{ github.run_number }} (build ${{ github.run_number }})
+            Developer: MAHMUD UDAY
+
+            What's new
+            - Latest automatic Debug build from the main branch.
+            - AMOLED dashboard with Home, My Library, Search, Favorites, and Settings.
+            - Media3 ExoPlayer playback for MP4, HLS (M3U8), DASH, and other supported links.
+            - Player controls: play/pause, ±10 seconds, seek bar, playback speed, subtitles, quality, volume and brightness gestures, fullscreen landscape, resume, and Picture-in-Picture.
+            - YouTube embedded playback with the official YouTube IFrame Player API, plus an Open in YouTube fallback.
+            - Local-only library, favorites, resume positions, backup and restore, cache controls, and in-app update checks.
+
+            This is a normal Debug APK. No release keystore or signing secret is used.
+            Commit: ${{ github.sha }}
+
+            Version code: ${{ github.run_number }}
+            Version name: 1.0.${{ github.run_number }}
